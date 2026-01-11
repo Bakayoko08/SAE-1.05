@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Rapport d’analyse TCPdump</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body { font-family: Arial; margin: 40px; }
+table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+th, td { border: 1px solid #ccc; padding: 8px; }
+th { background: #f2f2f2; }
+
+.high { background-color: #f20909; }
+.medium { background-color: #e4910b; }
+.low { background-color: #8bca97; }
+
+.chart-container { width: 65%; display: inline-block; }
+</style>
+</head>
+
+<body>
+
+<h1>📊 Rapport d’Analyse du Trafic Réseau</h1>
+
+<h2>📂 Sélection du fichier (CSV ou Excel)</h2>
+<input type="file" id="fileInput" accept=".csv,.xlsx">
+
+<h2>📈 Activité par IP source</h2>
+<div class="chart-container"><canvas id="barChart"></canvas></div>
+<div class="chart-container"><canvas id="pieChart"></canvas></div>
+
+<h2>📋 Classement des IP sources</h2>
+<table>
+<thead>
+<tr>
+<th>IP Source</th>
+<th>Paquets</th>
+<th>Niveau</th>
+</tr>
+</thead>
+<tbody id="ipTable"></tbody>
+</table>
+
+<h2>🧠 Interprétation</h2>
+<p id="interpretation">Sélectionnez un fichier pour lancer l’analyse.</p>
+
+<script>
+document.getElementById("fileInput").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (file.name.endsWith(".csv")) {
+        const reader = new FileReader();
+        reader.onload = evt => analyserCSV(evt.target.result);
+        reader.readAsText(file);
+    } 
+    else if (file.name.endsWith(".xlsx")) {
+        const reader = new FileReader();
+        reader.onload = evt => analyserExcel(evt.target.result);
+        reader.readAsArrayBuffer(file);
+    }
+});
+
+function analyserExcel(data) {
+    const workbook = XLSX.read(data, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const csv = XLSX.utils.sheet_to_csv(sheet);
+    analyserCSV(csv);
+}
+
+function analyserCSV(text) {
+    const lines = text.trim().split("\n");
+    const headers = lines[0].split(",");
+    const srcIndex = headers.findIndex(h =>
+        h.toLowerCase().includes("src") || h.toLowerCase().includes("source")
+    );
+
+    if (srcIndex === -1) {
+        alert("Colonne IP source introuvable");
+        return;
+    }
+
+    const ipCount = {};
+
+    for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(",");
+        const ip = cols[srcIndex].split(":")[0];
+        ipCount[ip] = (ipCount[ip] || 0) + 1;
+    }
+
+    const sorted = Object.entries(ipCount).sort((a,b) => b[1] - a[1]);
+
+    // ===== TABLE =====
+    const table = document.getElementById("ipTable");
+    table.innerHTML = "";
+
+    let interpretation = "<ul>";
+
+    sorted.forEach(([ip, count]) => {
+        let level = "Faible";
+        let cls = "low";
+
+        if (count > 50) {
+            level = "Élevé";
+            cls = "high";
+            interpretation += `<li><b>${ip}</b> : activité très persistante (${count} paquets)</li>`;
+        } else if (count > 20) {
+            level = "Moyen";
+            cls = "medium";
+        }
+
+        table.innerHTML += `
+        <tr class="${cls}">
+            <td>${ip}</td>
+            <td>${count}</td>
+            <td>${level}</td>
+        </tr>`;
+    });
+
+    interpretation += "</ul>";
+    document.getElementById("interpretation").innerHTML = interpretation;
+
+    // ===== GRAPHIQUES =====
+    const labels = sorted.map(e => e[0]);
+    const values = sorted.map(e => e[1]);
+
+    const colors = labels.map((_, i) =>
+        ["#ff6384","#36a2eb","#ffcd56","#4bc0c0","#9966ff"][i % 5]
+    );
+
+    new Chart(barChart, {
+        type: "bar",
+        data: { labels, datasets: [{ data: values, backgroundColor: colors }] },
+        options: { scales: { y: { beginAtZero: true } } }
+    });
+
+    new Chart(pieChart, {
+        type: "pie",
+        data: { labels, datasets: [{ data: values, backgroundColor: colors }] }
+    });
+}
+</script>
+
+</body>
+</html>
+ 
